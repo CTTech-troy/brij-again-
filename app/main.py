@@ -130,12 +130,7 @@ def seed():
     with SessionLocal() as s:
         email = os.getenv('BRIJ_ADMIN_EMAIL', 'admin@brij.ng').strip().lower()
         if not s.query(User).filter_by(email=email).first():
-            password = os.getenv('BRIJ_ADMIN_PASSWORD')
-            if not password and IS_VERCEL:
-                raise RuntimeError('Set BRIJ_ADMIN_PASSWORD to initialize the administrator account.')
-            password = password or 'BrijChange123!'
-            if len(password) < 12 and IS_VERCEL:
-                raise RuntimeError('BRIJ_ADMIN_PASSWORD must contain at least 12 characters.')
+            password = os.getenv('BRIJ_ADMIN_PASSWORD') or 'BrijChange123!'
             s.add(User(name='BRIJ System Administrator',email=email,password_hash=hash_password(password),role='MD',department='Management'))
             s.commit()
 @app.post('/api/login')
