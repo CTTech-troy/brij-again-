@@ -142,6 +142,10 @@ def login(data:LoginIn,s:Session=Depends(db)):
     u=s.query(User).filter_by(email=data.email.lower()).first()
     if not u or not u.active or not verify_password(data.password,u.password_hash): raise HTTPException(401,'Invalid email or password')
     return {'token':token_for(u),'user':user_dict(u)}
+@app.post('/api/signup')
+def signup(data:UserIn,s:Session=Depends(db)):
+    if s.query(User).filter_by(email=data.email.lower()).first(): raise HTTPException(409,'Email already exists')
+    x=User(name=data.name,email=data.email.lower(),password_hash=hash_password(data.password),role='MD',department=data.department or 'Management',phone=data.phone); s.add(x); s.commit(); return {'token':token_for(x),'user':user_dict(x)}
 @app.get('/api/me')
 def me(u:User=Depends(current_user)): return user_dict(u)
 @app.post('/api/change-password')
