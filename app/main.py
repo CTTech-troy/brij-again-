@@ -248,3 +248,5 @@ def decide_leave(lid:int,d:ReviewIn,s:Session=Depends(db),u:User=Depends(require
 def audit_log(s:Session=Depends(db),u:User=Depends(require('MD','HR/Admin'))): return [serialize(x) for x in s.query(Audit).order_by(Audit.created_at.desc()).limit(500).all()]
 @app.get('/api/health')
 def health(): return {'status':'ok','application':'BRIJ Logis Management Portal'}
+
+seed()
