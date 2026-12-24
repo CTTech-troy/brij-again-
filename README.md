@@ -1,0 +1,125 @@
+# BRIJ Logis Management Portal
+
+A responsive web application starter for BRIJ Logis covering CRM, HR/staff directory, GPS attendance, daily reports, staff onboarding, leave requests, role-based access and audit events.
+
+## Stack
+
+- Python 3.12
+- FastAPI + SQLAlchemy
+- SQLite by default (PostgreSQL can be configured with `DATABASE_URL`)
+- Plain HTML, CSS and JavaScript frontend
+- Browser Geolocation API for GPS attendance
+
+## Run locally
+
+1. Install Python 3.12.
+2. Extract the project ZIP and open a terminal in the `brij-logis-portal` folder.
+3. Create and activate a virtual environment:
+
+   **macOS/Linux**
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   ```
+   **Windows PowerShell**
+   ```powershell
+   py -m venv .venv
+   .venv\Scripts\Activate.ps1
+   ```
+
+4. Install dependencies:
+   ```bash
+   pip install -r requirements.txt
+   ```
+5. Copy `.env.example` to `.env` and set a long random `BRIJ_SECRET_KEY`. Set the actual approved attendance site latitude/longitude and geofence radius. The values in `.env.example` are example coordinates and MUST be replaced with the organisation's verified site coordinates.
+6. Export environment variables from `.env` (or use your deployment platform's environment settings). For a quick local run, the app starts with safe development defaults:
+   ```bash
+   uvicorn app.main:app --reload
+   ```
+7. Open http://127.0.0.1:8000
+
+## Initial administrator (local development)
+
+- Email: `admin@brij.ng`
+- Temporary password: `BrijChange123!`
+
+Change the temporary password before any real staff or customer data is entered. The initial seed account is created only when no account with that email exists. Vercel requires a unique `BRIJ_ADMIN_PASSWORD` when initializing a new database; the local temporary password is not used there.
+
+## Main workflows
+
+- **CRM:** create customer records, set pipeline stage, service, estimated value and follow-up date.
+- **Staff & HR:** HR/Admin or MD can create staff accounts and assign role/department.
+- **Attendance:** staff use Clock in / Clock out and grant browser location permission. GPS coordinates, accuracy, timestamp and configured geofence result are recorded.
+- **Daily reports:** each staff member submits one report per calendar day; authorised managers can approve or return it for revision.
+- **Onboarding:** HR creates a new onboarding record and updates the six-step checklist.
+- **Leave:** staff submit leave requests; authorised managers approve or decline.
+
+## GPS and deployment notes
+
+- Browser geolocation generally requires HTTPS, except on localhost. Deploy behind HTTPS before using phones in the field.
+- Set `ATTENDANCE_LATITUDE`, `ATTENDANCE_LONGITUDE` and `ATTENDANCE_RADIUS_METERS` to a verified BRIJ worksite. The example values are not a verified BRIJ address.
+- If coordinates are not configured, the app records GPS but cannot perform geofence validation.
+- GPS can be inaccurate or spoofed. Treat it as an attendance signal, not conclusive proof of presence. Consider device management, supervisor review and an exception process.
+- The current implementation uses one configured worksite. Multi-branch geofences, route/field attendance, shift calendars and approved off-site duty should be added before operational rollout.
+- Store only necessary location data, publish an employee notice, define retention periods and restrict access to attendance records.
+
+## Production hardening checklist
+
+This is a functional MVP/starter, not a fully audited enterprise HRIS. Before production use:
+
+1. Use PostgreSQL, managed backups, TLS and a production ASGI server.
+2. Set a strong secret through a secret manager; never commit `.env`.
+3. Replace the temporary admin password and add password reset, MFA and account lockout.
+4. Add file upload storage with antivirus scanning and strict document access controls before accepting identity or HR documents.
+5. Add granular branch/department data scopes, immutable audit retention, export permissions and data retention/deletion workflows.
+6. Add CSRF protections if changing to cookie-based authentication, rate limiting, security headers and monitoring.
+7. Review Nigerian employment, privacy and data-protection requirements and obtain staff consent/notice for GPS processing.
+8. Test all role permissions, geofence edge cases, daylight/timezone handling and backup restoration.
+
+## API reference
+
+Once running, open http://127.0.0.1:8000/docs for interactive API documentation.
+
+## Data
+
+The default SQLite database file `brij_portal.db` is created in the project root on first run. Back it up securely. Do not upload real employee/customer data into a demo deployment.
+
+## Change administrator password
+
+Sign in with the temporary administrator credentials and use **Change password** in the top bar. Use a unique password of at least eight characters. The change-password endpoint requires the current password.
+
+## Deploy to Netlify
+
+The repository includes Netlify configuration at `netlify.toml` and an ASGI function at `netlify/functions/api.py`.
+
+1. Set the site Python version to 3.12 through the `.python-version` file.
+2. Add `BRIJ_SECRET_KEY`, `DATABASE_URL`, `ATTENDANCE_LATITUDE`, `ATTENDANCE_LONGITUDE`, and `ATTENDANCE_RADIUS_METERS` as Netlify environment variables.
+3. Use PostgreSQL for `DATABASE_URL`; local SQLite data is not durable on Netlify.
+4. Push the changes to GitHub and deploy through Netlify, or run `netlify deploy --prod`.
+
+The Netlify build publishes `app/static` and routes API, documentation, and root requests to the FastAPI function.
+
+## Deploy to Vercel
+
+Vercel uses the native FastAPI preset, Python 3.12, dependencies from `requirements.txt`, and the detected `app/main.py` entrypoint. No custom build command or output directory is needed.
+
+1. Create a PostgreSQL database or provision a Vercel Postgres-compatible database.
+2. Import/push this repository to GitHub or GitLab.
+3. Import it into Vercel and select the repository root as the project root.
+4. Add these project environment variables:
+   - `BRIJ_SECRET_KEY`: a strong random secret shared by all function instances.
+   - `DATABASE_URL`: a persistent PostgreSQL connection URL (including SSL parameters required by your provider).
+   - `BRIJ_ADMIN_PASSWORD`: a unique password of at least 12 characters, required to initialize a new database.
+   - `BRIJ_ADMIN_EMAIL`: optional; defaults to `admin@brij.ng`.
+   - `ATTENDANCE_LATITUDE`: the verified approved site latitude.
+   - `ATTENDANCE_LONGITUDE`: the verified approved site longitude.
+   - `ATTENDANCE_RADIUS_METERS`: the geofence radius.
+5. Deploy, then open `/docs` for the API documentation and `/` for the portal.
+
+Vercel startup rejects missing session secrets and missing or SQLite database URLs, so production cannot silently lose data or invalidate sessions across instances. The initial administrator uses `BRIJ_ADMIN_PASSWORD`; subsequent startups preserve the existing password. Default local credentials are never displayed on the login page.
+
+To deploy from this directory, run `npx vercel link --project brij-again --scope xstreamvideos01-3370`, configure the variables for Production and Preview, then run `npx vercel --prod`. Verify `/`, `/static/app.js`, `/api/health`, and sign in to confirm database access.
+
+## Verification
+
+Install test dependencies with `python -m pip install -r requirements-dev.txt`, then run `python -m unittest discover -s tests -v`. Tests use an isolated temporary database and never touch `brij_portal.db`.
