@@ -8,18 +8,31 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, Date, Text, Boolean, ForeignKey
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
+from sqlalchemy.pool import NullPool
 
-SECRET = os.getenv('BRIJ_SECRET_KEY', 'CHANGE-ME-IN-PRODUCTION-' + secrets.token_hex(16))
+IS_VERCEL = os.getenv('VERCEL') == '1'
+SECRET = os.getenv('BRIJ_SECRET_KEY')
+if not SECRET:
+    if IS_VERCEL:
+        raise RuntimeError('Set BRIJ_SECRET_KEY in the Vercel project environment settings.')
+    SECRET = secrets.token_hex(32)
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / 'static'
 DATABASE_URL = os.getenv('DATABASE_URL')
 if not DATABASE_URL:
-    DATABASE_URL = 'sqlite:////tmp/brij_portal.db' if os.getenv('VERCEL') else 'sqlite:///./brij_portal.db'
+    if IS_VERCEL:
+        raise RuntimeError('Set DATABASE_URL to a persistent PostgreSQL database before deploying to Vercel.')
+    DATABASE_URL = 'sqlite:///./brij_portal.db'
 elif DATABASE_URL.startswith('postgres://'):
     DATABASE_URL = DATABASE_URL.replace('postgres://', 'postgresql://', 1)
+if IS_VERCEL and DATABASE_URL.startswith('sqlite'):
+    raise RuntimeError('SQLite is not persistent on Vercel. Configure a PostgreSQL DATABASE_URL.')
+engine_options = {}
+if not DATABASE_URL.startswith('sqlite'):
+    engine_options = {'poolclass': NullPool, 'connect_args': {'connect_timeout': 10}}
 engine = create_engine(
     DATABASE_URL,
-    connect_args={'check_same_thread': False} if DATABASE_URL.startswith('sqlite') else {},
+    **({'connect_args': {'check_same_thread': False}} if DATABASE_URL.startswith('sqlite') else engine_options),
     pool_pre_ping=True,
 )
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
@@ -49,7 +62,6 @@ class LeaveRequest(Base):
 class Audit(Base):
     __tablename__='audit'
     id=Column(Integer,primary_key=True); actor_id=Column(Integer); action=Column(String(120)); entity=Column(String(80)); entity_id=Column(Integer); details=Column(Text); created_at=Column(DateTime,default=datetime.utcnow)
-Base.metadata.create_all(engine)
 
 def db():
     s=SessionLocal()
@@ -114,10 +126,18 @@ class LeaveIn(BaseModel): leave_type:str; start_date:date; end_date:date; reason
 
 @app.on_event('startup')
 def seed():
-    s=SessionLocal()
-    if not s.query(User).filter_by(email='admin@brij.ng').first():
-        s.add(User(name='BRIJ System Administrator',email='admin@brij.ng',password_hash=hash_password('BrijChange123!'),role='MD',department='Management')); s.commit()
-    s.close()
+    Base.metadata.create_all(engine)
+    with SessionLocal() as s:
+        email = os.getenv('BRIJ_ADMIN_EMAIL', 'admin@brij.ng').strip().lower()
+        if not s.query(User).filter_by(email=email).first():
+            password = os.getenv('BRIJ_ADMIN_PASSWORD')
+            if not password and IS_VERCEL:
+                raise RuntimeError('Set BRIJ_ADMIN_PASSWORD to initialize the administrator account.')
+            password = password or 'BrijChange123!'
+            if len(password) < 12 and IS_VERCEL:
+                raise RuntimeError('BRIJ_ADMIN_PASSWORD must contain at least 12 characters.')
+            s.add(User(name='BRIJ System Administrator',email=email,password_hash=hash_password(password),role='MD',department='Management'))
+            s.commit()
 @app.post('/api/login')
 def login(data:LoginIn,s:Session=Depends(db)):
     u=s.query(User).filter_by(email=data.email.lower()).first()
