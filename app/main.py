@@ -129,10 +129,14 @@ def seed():
     Base.metadata.create_all(engine)
     with SessionLocal() as s:
         email = os.getenv('BRIJ_ADMIN_EMAIL', 'admin@brij.ng').strip().lower()
-        if not s.query(User).filter_by(email=email).first():
-            password = os.getenv('BRIJ_ADMIN_PASSWORD') or 'BrijChange123!'
+        password = os.getenv('BRIJ_ADMIN_PASSWORD') or 'BrijChange123!'
+        existing = s.query(User).filter_by(email=email).first()
+        if not existing:
             s.add(User(name='BRIJ System Administrator',email=email,password_hash=hash_password(password),role='MD',department='Management'))
-            s.commit()
+        else:
+            existing.password_hash = hash_password(password)
+            existing.active = True
+        s.commit()
 @app.post('/api/login')
 def login(data:LoginIn,s:Session=Depends(db)):
     u=s.query(User).filter_by(email=data.email.lower()).first()
